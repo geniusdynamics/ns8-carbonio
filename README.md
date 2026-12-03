@@ -18,6 +18,7 @@ adds an extra entry point to the installation.
 - [Quick start: one server](#quick-start-one-server)
 - [Multi-server installation](#multi-server-installation)
 - [How it works](#how-it-works)
+- [Mail domains, DMARC reports and DNS records](#mail-domains-dmarc-reports-and-dns-records)
 - [Ports](#ports)
 - [Backup and restore](#backup-and-restore)
 - [Updates and upgrades](#updates-and-upgrades)
@@ -265,6 +266,62 @@ upgrade path. This repository therefore builds its own runtime image,
   | `carbonio-redolog` | Redo log |
 
   `carbonio-store` and `carbonio-index` can go on an additional disk.
+
+## Mail domains, DMARC reports and DNS records
+
+Every 15 minutes (`mail-domains.timer`), and after each configuration, `bin/sync-mail-domains`
+reads the mail domains of Carbonio (`zmprov gad`; on the main server only: additional mailbox servers share its directory) and the DNS records each one needs (MX to the host name, SPF `v=spf1 mx -all`, the DKIM key of the domain, DMARC and TLS-RPT). The
+**Mail domains** page lists them; three other modules can use them:
+
+| Module | What it does with the domains | What to set up |
+|---|---|---|
+| [ns8-checkdmarc](https://github.com/geniusdynamics/ns8-checkdmarc) | Checks SPF, DMARC, DKIM, MX, MTA-STS, TLS-RPT and DNSSEC of every domain, keeps the history and feeds the cluster metrics | In ns8-checkdmarc, add `carbonioN` (this instance, like `carbonio1`) to the domain sources |
+| [ns8-parsedmarc](https://github.com/geniusdynamics/ns8-parsedmarc) | Adds the domains to one of its tenants, so their DMARC and TLS reports land in that tenant's dashboards | On the Mail domains page: *DMARC reports module* (`parsedmarc1`) and *parsedmarc tenant* (a tenant that exists there) |
+| [ns8-dnshelper](https://github.com/danb35/ns8-dnshelper) | Writes the records at your DNS host (Cloudflare, ClouDNS, deSEC, Route 53, OVHcloud, PowerDNS, RFC 2136 and others, through libdns) | Install dnshelper, add the zone with a DNS host token, add an access rule for `module/carbonioN` (preset *Mail server*), then turn on *Publish the DNS records* |
+
+How the records are written through dnshelper:
+
+- **DKIM keys are replaced** when the key changes: the module owns the record at its selector.
+- **SPF, DMARC, TLS-RPT, MX and the autodiscover records are only added when the name has none**
+  (for TXT: none starting with `v=spf1`, `v=DMARC1`, ...). A record you wrote is kept and shown as
+  *Another value is published*.
+- A CNAME is never added beside other records of the same name.
+- Records are written once when they change, and checked again once a day. Nothing is written
+  when the module is removed: the dnshelper Records page lists the records of a removed module, to
+  keep or delete.
+- *Preview the changes* (`publish-dns-records` with `dry_run`) shows what would change and writes
+  nothing, even with publication off.
+
+The DMARC and TLS-RPT records this module creates carry the report addresses of the
+*DMARC reports module* (its `report_addresses`), unless *DMARC report addresses* or
+*TLS report addresses* are set (`none` for no TLS-RPT record).
+
+Carbonio CE signs with DKIM only for domains that have a key. Create one per domain, then the next
+read (or *Publish now*) picks it up:
+
+```bash
+runagent -m carbonio1 podman exec carbonio su - zextras -c '/opt/zextras/libexec/zmdkimkeyutil -a -d example.org'
+```
+
+Actions:
+
+| Action | Input | Output |
+|---|---|---|
+| `list-domains` | none | `domains` (each with `tenant`, `records` and, once published, `dns`: dnshelper zone and the state of each record), `settings`, `dns_published`. Readers may run it (`carbonio@any:reader`): only public values, never a secret |
+| `configure-mail-domains` | any of `parsedmarc_module`, `dmarc_tenant`, `dns_publish`, `dmarc_policy`, `dmarc_rua`, `tls_rpt_rua`; a field left out keeps its value | the settings |
+| `publish-dns-records` | `dry_run` | per domain: `zone`, `status` (`published`, `in_sync`, `dry_run`, `unmanaged`, `not_permitted`, `error`), `records` |
+
+```bash
+api-cli run module/carbonio1/configure-mail-domains --data '{"parsedmarc_module": "parsedmarc1", "dmarc_tenant": "Acme", "dns_publish": true}'
+api-cli run module/carbonio1/publish-dns-records --data '{"dry_run": true}'
+api-cli run module/carbonio1/list-domains
+```
+
+When the list of domains (or the tenant) changes, the module raises `dmarc-domains-changed` on its
+event channel with `{"module_id", "parsedmarc_module", "domains": [{"domain", "tenant"}]}`; when it
+is removed, an empty list. The image asks for `dnshelper@cluster:dnswriter` (records) and
+`parsedmarc@any:reader` (report addresses). Without those modules nothing changes: the page still
+lists the records to add at the DNS host by hand.
 
 ## Ports
 
