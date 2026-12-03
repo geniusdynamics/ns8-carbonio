@@ -108,7 +108,7 @@ Check the mail domains and their DNS records
     ...    api-cli run module/${module_id}/configure-mail-domains --data '{"dmarc_policy":"strict"}'
     ...    return_rc=True
     Should Not Be Equal As Integers    ${rc}  0
-    Should Contain    ${output}    invalid_dmarc_policy
+    Should Contain    ${output}    dmarc_policy_enum
     ${output}  ${rc} =    Execute Command
     ...    api-cli run module/${module_id}/configure-mail-domains --data '{"dmarc_tenant":"Acme","dmarc_rua":"dmarc@reports.example.net"}'
     ...    return_rc=True
