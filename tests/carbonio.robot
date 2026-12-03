@@ -99,6 +99,36 @@ Check the local mail delivery
     Should Be Equal As Integers    ${rc}  0
     Wait Until Keyword Succeeds    2 minutes    10 seconds    Message is in the admin inbox
 
+Check the mail domains and their DNS records
+    ${rc} =    Execute Command
+    ...    runagent -m ${module_id} podman exec carbonio su - zextras -c '/opt/zextras/libexec/zmdkimkeyutil -a -d ${TEST_DOMAIN}'
+    ...    return_rc=True  return_stdout=False
+    Should Be Equal As Integers    ${rc}  0
+    ${output}  ${rc} =    Execute Command
+    ...    api-cli run module/${module_id}/configure-mail-domains --data '{"dmarc_policy":"strict"}'
+    ...    return_rc=True
+    Should Not Be Equal As Integers    ${rc}  0
+    Should Contain    ${output}    dmarc_policy_enum
+    ${output}  ${rc} =    Execute Command
+    ...    api-cli run module/${module_id}/configure-mail-domains --data '{"dmarc_tenant":"Acme","dmarc_rua":"dmarc@reports.example.net"}'
+    ...    return_rc=True
+    Should Be Equal As Integers    ${rc}  0    ${output}
+    ${output}  ${rc} =    Execute Command    runagent -m ${module_id} sync-mail-domains    return_rc=True
+    Should Be Equal As Integers    ${rc}  0    ${output}
+    ${output} =    Execute Command    api-cli run module/${module_id}/list-domains
+    ${result} =    Evaluate    json.loads($output)    modules=json
+    ${domains} =    Evaluate    {d["domain"]: d for d in $result["domains"]}
+    Dictionary Should Contain Key    ${domains}    ${TEST_DOMAIN}
+    ${checks} =    Evaluate    sorted({r["check"] for r in $domains[$TEST_DOMAIN]["records"]})
+    Should Be Equal    ${checks}    ${{ ["dkim", "dmarc", "mx", "spf"] }}
+    ${dkim} =    Evaluate    [r["value"] for r in $domains[$TEST_DOMAIN]["records"] if r["check"] == "dkim"][0]
+    Should Start With    ${dkim}    v=DKIM1
+    ${output}  ${rc} =    Execute Command
+    ...    api-cli run module/${module_id}/publish-dns-records --data '{"dry_run":true}'
+    ...    return_rc=True
+    Should Be Equal As Integers    ${rc}  0    ${output}
+    Should Contain    ${output}    dnshelper_missing
+
 Check that the host name cannot change
     ${output}  ${rc} =    Execute Command
     ...    api-cli run module/${module_id}/configure-module --data '{"host":"other.${TEST_DOMAIN}"}'

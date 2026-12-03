@@ -64,11 +64,13 @@ buildah add "${container}" ui/dist /ui
 # - node:fwadm: open the mail ports
 # - carbonio@any:carbonio-peer: an additional server obtains the bootstrap
 #   secrets from the main server (seal-join-bundle, see README)
+# - dnshelper@cluster:dnswriter, parsedmarc@any:reader: DNS records of the
+#   mail domains and the DMARC report addresses (bin/sync-mail-domains)
 # - two TCP ports: web client (HTTPS) and Admin Panel, on 127.0.0.1 for Traefik
 # - max-per-node=1: the mail ports and the cluster ports are fixed
 #
 buildah config --entrypoint=/ \
-    --label="org.nethserver.authorizations=traefik@node:fulladm node:fwadm carbonio@any:carbonio-peer" \
+    --label="org.nethserver.authorizations=traefik@node:fulladm node:fwadm carbonio@any:carbonio-peer dnshelper@cluster:dnswriter parsedmarc@any:reader" \
     --label="org.nethserver.tcp-ports-demand=2" \
     --label="org.nethserver.rootfull=0" \
     --label="org.nethserver.max-per-node=1" \

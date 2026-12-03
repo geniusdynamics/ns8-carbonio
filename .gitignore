@@ -104,3 +104,7 @@ dist
 .tern-port
 /build/
 server/.localca.crt
+
+# Python
+__pycache__/
+*.pyc
